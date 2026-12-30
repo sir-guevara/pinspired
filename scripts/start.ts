@@ -1,5 +1,8 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import server from "../dist/server/server.js";
+
+// Upgrade the SQLite schema before loading the SSR server or accepting requests.
+await import("../src/lib/sqlite.server.ts");
+const { default: server } = await import("../dist/server/server.js");
 
 const clientRoot = resolve("dist/client");
 const port = Number(process.env["PORT"] ?? 3000);
