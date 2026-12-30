@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   ArrowLeft,
   ExternalLink,
+  LayoutGrid,
   Move,
   Palette,
   Plus,
@@ -37,12 +38,59 @@ import {
   removeItemFromLook,
   renameLook,
   saveLookItemPosition,
+  type LookItem,
 } from "@/lib/looks.functions";
 import { lookQuery } from "@/lib/looks.queries";
 import { SITE_NAME } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const TITLE = `Look | ${SITE_NAME}`;
+
+function LookPinDetails({
+  item,
+  removing,
+  onRemove,
+  gridMode = false,
+}: {
+  item: LookItem;
+  removing: boolean;
+  onRemove: () => void;
+  gridMode?: boolean;
+}) {
+  return (
+    <>
+      <div
+        className={`group relative overflow-hidden rounded-lg bg-muted ${gridMode ? "aspect-[4/5]" : ""}`}
+        style={item.color ? { backgroundColor: item.color } : undefined}
+      >
+        <img
+          src={item.imageUrl}
+          alt=""
+          loading="lazy"
+          className={gridMode ? "size-full object-cover" : "block h-auto w-full"}
+        />
+        <button
+          type="button"
+          onClick={onRemove}
+          disabled={removing}
+          aria-label={`Remove ${item.title} from look`}
+          className="absolute top-2 right-2 grid size-10 place-items-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background disabled:opacity-50"
+        >
+          <Trash2 aria-hidden className="size-4" />
+        </button>
+      </div>
+      <h2 className="mt-2 line-clamp-2 text-sm font-semibold">{item.title}</h2>
+      <Link
+        to="/boards/$boardId"
+        params={{ boardId: item.boardId }}
+        className="mt-1 inline-flex min-h-8 items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+      >
+        From {item.boardName}
+        <ExternalLink aria-hidden className="size-3" />
+      </Link>
+    </>
+  );
+}
 
 export const Route = createFileRoute("/looks/$lookId")({
   head: () => ({ meta: [{ title: TITLE }, { name: "robots", content: "noindex" }] }),
@@ -91,6 +139,7 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
   } | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [arrangeMode, setArrangeMode] = useState(false);
   const [draftPositions, setDraftPositions] = useState<Record<string, { x: number; y: number }>>(
     {},
   );
@@ -369,41 +418,73 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
       {current.items.length > 0 ? (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Move aria-hidden className="size-4" />
-            Drag pins anywhere to arrange your board. Positions save when you drop them.
+            {arrangeMode ? <Move aria-hidden className="size-4" /> : null}
+            {arrangeMode
+              ? "Drag pins anywhere to arrange your board. Positions save when you drop them."
+              : "Switch to Arrange to move pins around your board."}
           </p>
-          <div role="group" aria-label="Canvas zoom" className="flex items-center gap-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label="Zoom out"
-              title="Zoom out"
-              disabled={zoom <= 0.6}
-              onClick={() => setZoom((value) => Math.max(0.6, Math.round((value - 0.1) * 10) / 10))}
-            >
-              <ZoomOut aria-hidden />
-            </Button>
-            <button
-              type="button"
-              aria-label={`Zoom is ${Math.round(zoom * 100)} percent. Reset zoom.`}
-              title="Reset zoom"
-              onClick={() => setZoom(1)}
-              className="min-w-12 rounded px-2 py-1 text-xs font-medium tabular-nums hover:bg-accent"
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label="Zoom in"
-              title="Zoom in"
-              disabled={zoom >= 1.8}
-              onClick={() => setZoom((value) => Math.min(1.8, Math.round((value + 0.1) * 10) / 10))}
-            >
-              <ZoomIn aria-hidden />
-            </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="group" aria-label="Look layout" className="flex items-center gap-1">
+              <Button
+                type="button"
+                size="sm"
+                variant={arrangeMode ? "outline" : "default"}
+                aria-pressed={!arrangeMode}
+                onClick={() => setArrangeMode(false)}
+              >
+                <LayoutGrid aria-hidden />
+                Grid
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={arrangeMode ? "default" : "outline"}
+                aria-pressed={arrangeMode}
+                onClick={() => setArrangeMode(true)}
+              >
+                <Move aria-hidden />
+                Arrange
+              </Button>
+            </div>
+            {arrangeMode ? (
+              <div role="group" aria-label="Canvas zoom" className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="Zoom out"
+                  title="Zoom out"
+                  disabled={zoom <= 0.6}
+                  onClick={() =>
+                    setZoom((value) => Math.max(0.6, Math.round((value - 0.1) * 10) / 10))
+                  }
+                >
+                  <ZoomOut aria-hidden />
+                </Button>
+                <button
+                  type="button"
+                  aria-label={`Zoom is ${Math.round(zoom * 100)} percent. Reset zoom.`}
+                  title="Reset zoom"
+                  onClick={() => setZoom(1)}
+                  className="min-w-12 rounded px-2 py-1 text-xs font-medium tabular-nums hover:bg-accent"
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  aria-label="Zoom in"
+                  title="Zoom in"
+                  disabled={zoom >= 1.8}
+                  onClick={() =>
+                    setZoom((value) => Math.min(1.8, Math.round((value + 0.1) * 10) / 10))
+                  }
+                >
+                  <ZoomIn aria-hidden />
+                </Button>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -426,6 +507,19 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
             Choose pins
           </Button>
         </section>
+      ) : !arrangeMode ? (
+        <ul className="mt-6 grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 sm:gap-x-4 lg:grid-cols-4 xl:grid-cols-5">
+          {current.items.map((item) => (
+            <li key={item.id} className="min-w-0">
+              <LookPinDetails
+                item={item}
+                removing={removeItem.isPending}
+                onRemove={() => removeItem.mutate(item.id)}
+                gridMode
+              />
+            </li>
+          ))}
+        </ul>
       ) : (
         <div className="mt-4 max-h-[75vh] overflow-auto rounded-2xl border border-border">
           <ul
@@ -461,35 +555,11 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
                   }}
                   className={`absolute touch-none select-none rounded-xl bg-card p-2 shadow-md transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${isDragging ? "z-20 cursor-grabbing shadow-xl ring-2 ring-primary" : "z-0 cursor-grab hover:shadow-lg"}`}
                 >
-                  <div
-                    className="group relative overflow-hidden rounded-lg bg-muted"
-                    style={item.color ? { backgroundColor: item.color } : undefined}
-                  >
-                    <img
-                      src={item.imageUrl}
-                      alt=""
-                      loading="lazy"
-                      className="block h-auto w-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeItem.mutate(item.id)}
-                      disabled={removeItem.isPending}
-                      aria-label={`Remove ${item.title} from look`}
-                      className="absolute top-2 right-2 grid size-10 place-items-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background disabled:opacity-50"
-                    >
-                      <Trash2 aria-hidden className="size-4" />
-                    </button>
-                  </div>
-                  <h2 className="mt-2 line-clamp-2 text-sm font-semibold">{item.title}</h2>
-                  <Link
-                    to="/boards/$boardId"
-                    params={{ boardId: item.boardId }}
-                    className="mt-1 inline-flex min-h-8 items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                  >
-                    From {item.boardName}
-                    <ExternalLink aria-hidden className="size-3" />
-                  </Link>
+                  <LookPinDetails
+                    item={item}
+                    removing={removeItem.isPending}
+                    onRemove={() => removeItem.mutate(item.id)}
+                  />
                 </li>
               );
             })}
