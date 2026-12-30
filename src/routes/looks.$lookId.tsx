@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, ExternalLink, Palette, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, Move, Palette, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { SignInControls } from "@/components/auth-controls";
 import { AddPinsToLookDialog } from "@/components/look-dialogs";
@@ -22,7 +22,13 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuthSession } from "@/integrations/auth/session";
-import { deleteLook, getLook, removeItemFromLook, renameLook } from "@/lib/looks.functions";
+import {
+  deleteLook,
+  getLook,
+  removeItemFromLook,
+  renameLook,
+  saveLookItemPosition,
+} from "@/lib/looks.functions";
 import { lookQuery } from "@/lib/looks.queries";
 import { SITE_NAME } from "@/lib/site";
 import { cn } from "@/lib/utils";
@@ -64,6 +70,20 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
   const rename = useServerFn(renameLook);
   const remove = useServerFn(removeItemFromLook);
   const deleteRemote = useServerFn(deleteLook);
+  const savePositionRemote = useServerFn(saveLookItemPosition);
+  const canvasRef = useRef<HTMLUListElement>(null);
+  const dragRef = useRef<{
+    itemId: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [draftPositions, setDraftPositions] = useState<Record<string, { x: number; y: number }>>(
+    {},
+  );
   const look = useQuery({
     ...lookQuery(userId, lookId),
     queryFn: () => lookQueryFn({ data: { lookId } }),
@@ -104,6 +124,22 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
     },
     onError: () => toast.error("That look couldn't be deleted. Please try again."),
   });
+  const savePosition = useMutation({
+    mutationFn: (position: { itemId: string; x: number; y: number }) =>
+      savePositionRemote({ data: { lookId, ...position } }),
+    onSettled: async (_result, _error, position) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({ queryKey: ["looks", userId] }),
+      ]);
+      setDraftPositions((current) => {
+        const next = { ...current };
+        delete next[position.itemId];
+        return next;
+      });
+    },
+    onError: () => toast.error("That pin’s position couldn’t be saved."),
+  });
   if (look.isPending)
     return (
       <main className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
@@ -129,6 +165,98 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
       </main>
     );
   const current = look.data;
+  function itemPosition(item: (typeof current.items)[number], index: number) {
+    const defaults = [22, 50, 78, 39, 65];
+    return (
+      draftPositions[item.id] ?? {
+        x: item.x ?? defaults[index % defaults.length]!,
+        y: item.y ?? 30 + Math.floor(index / 3) * 430 + (index % 3) * 40,
+      }
+    );
+  }
+  function positionFromPointer(
+    event: PointerEvent<HTMLLIElement>,
+    drag: NonNullable<typeof dragRef.current>,
+  ) {
+    const width = canvasRef.current?.getBoundingClientRect().width ?? 1;
+    const tileWidth = event.currentTarget.getBoundingClientRect().width;
+    const edge = Math.min(50, (tileWidth / 2 / width) * 100);
+    return {
+      x: Math.min(
+        100 - edge,
+        Math.max(edge, drag.x + ((event.clientX - drag.startX) / width) * 100),
+      ),
+      y: Math.min(9600, Math.max(0, drag.y + event.clientY - drag.startY)),
+    };
+  }
+  function beginDrag(event: PointerEvent<HTMLLIElement>, itemId: string, index: number) {
+    if ((event.target as HTMLElement).closest("button, a")) return;
+    event.preventDefault();
+    const position = itemPosition(current.items[index]!, index);
+    dragRef.current = {
+      itemId,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: position.x,
+      y: position.y,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDraggingId(itemId);
+  }
+  function moveDrag(event: PointerEvent<HTMLLIElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    setDraftPositions((positions) => ({
+      ...positions,
+      [drag.itemId]: positionFromPointer(event, drag),
+    }));
+  }
+  function finishDrag(event: PointerEvent<HTMLLIElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const position = positionFromPointer(event, drag);
+    dragRef.current = null;
+    setDraggingId(null);
+    if (Math.abs(position.x - drag.x) < 0.2 && Math.abs(position.y - drag.y) < 2) {
+      setDraftPositions((positions) => {
+        const next = { ...positions };
+        delete next[drag.itemId];
+        return next;
+      });
+      return;
+    }
+    const rounded = {
+      itemId: drag.itemId,
+      x: Math.round(position.x * 10) / 10,
+      y: Math.round(position.y),
+    };
+    setDraftPositions((positions) => ({ ...positions, [drag.itemId]: position }));
+    savePosition.mutate(rounded);
+  }
+  function moveWithKeyboard(
+    event: KeyboardEvent<HTMLLIElement>,
+    item: (typeof current.items)[number],
+    index: number,
+  ) {
+    if (event.target !== event.currentTarget) return;
+    const steps: Record<string, { x: number; y: number }> = {
+      ArrowLeft: { x: -2.5, y: 0 },
+      ArrowRight: { x: 2.5, y: 0 },
+      ArrowUp: { x: 0, y: -30 },
+      ArrowDown: { x: 0, y: 30 },
+    };
+    const step = steps[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const currentPosition = itemPosition(item, index);
+    const position = {
+      x: Math.min(90, Math.max(10, currentPosition.x + step.x)),
+      y: Math.min(9600, Math.max(0, currentPosition.y + step.y)),
+    };
+    setDraftPositions((positions) => ({ ...positions, [item.id]: position }));
+    savePosition.mutate({ itemId: item.id, ...position });
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmed = name.trim();
@@ -217,6 +345,12 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
           </AlertDialog>
         </div>
       </header>
+      {current.items.length > 0 ? (
+        <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+          <Move aria-hidden className="size-4" />
+          Drag pins anywhere to arrange your board. Positions save when you drop them.
+        </p>
+      ) : null}
       <AddPinsToLookDialog
         userId={userId}
         lookId={lookId}
@@ -237,40 +371,72 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
           </Button>
         </section>
       ) : (
-        <ul className="mt-6 columns-2 gap-3 sm:columns-3 sm:gap-4 lg:columns-4 xl:columns-5">
-          {current.items.map((item) => (
-            <li key={item.id} className="mb-3 inline-block w-full break-inside-avoid sm:mb-4">
-              <div
-                className="group relative overflow-hidden rounded-lg bg-muted"
-                style={item.color ? { backgroundColor: item.color } : undefined}
+        <ul
+          ref={canvasRef}
+          aria-label="Freeform look board. Drag a pin to arrange it."
+          className="relative mt-4 min-h-[650px] overflow-hidden rounded-2xl border border-border bg-muted/25"
+          style={{
+            minHeight: Math.max(
+              650,
+              ...current.items.map((item, index) => itemPosition(item, index).y + 460),
+            ),
+            backgroundImage:
+              "radial-gradient(color-mix(in oklab, var(--muted-foreground) 16%, transparent) 1px, transparent 1px)",
+            backgroundSize: "20px 20px",
+          }}
+        >
+          {current.items.map((item, index) => {
+            const position = itemPosition(item, index);
+            const isDragging = draggingId === item.id;
+            return (
+              <li
+                key={item.id}
+                tabIndex={0}
+                aria-label={`${item.title}. Drag to arrange, or use arrow keys to move.`}
+                onKeyDown={(event) => moveWithKeyboard(event, item, index)}
+                onPointerDown={(event) => beginDrag(event, item.id, index)}
+                onPointerMove={moveDrag}
+                onPointerUp={finishDrag}
+                onPointerCancel={finishDrag}
+                style={{
+                  left: `${position.x}%`,
+                  top: position.y,
+                  width: "clamp(136px, 21vw, 224px)",
+                }}
+                className={`absolute touch-none select-none rounded-xl bg-card p-2 shadow-md transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${isDragging ? "z-20 cursor-grabbing shadow-xl ring-2 ring-primary" : "z-0 cursor-grab hover:shadow-lg"}`}
               >
-                <img
-                  src={item.imageUrl}
-                  alt=""
-                  loading="lazy"
-                  className="block h-auto w-full object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={() => removeItem.mutate(item.id)}
-                  disabled={removeItem.isPending}
-                  aria-label={`Remove ${item.title} from look`}
-                  className="absolute top-2 right-2 grid size-10 place-items-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background disabled:opacity-50"
+                <div
+                  className="group relative overflow-hidden rounded-lg bg-muted"
+                  style={item.color ? { backgroundColor: item.color } : undefined}
                 >
-                  <Trash2 aria-hidden className="size-4" />
-                </button>
-              </div>
-              <h2 className="mt-2 line-clamp-2 text-sm font-semibold">{item.title}</h2>
-              <Link
-                to="/boards/$boardId"
-                params={{ boardId: item.boardId }}
-                className="mt-1 inline-flex min-h-8 items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-              >
-                From {item.boardName}
-                <ExternalLink aria-hidden className="size-3" />
-              </Link>
-            </li>
-          ))}
+                  <img
+                    src={item.imageUrl}
+                    alt=""
+                    loading="lazy"
+                    className="block h-auto w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeItem.mutate(item.id)}
+                    disabled={removeItem.isPending}
+                    aria-label={`Remove ${item.title} from look`}
+                    className="absolute top-2 right-2 grid size-10 place-items-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background disabled:opacity-50"
+                  >
+                    <Trash2 aria-hidden className="size-4" />
+                  </button>
+                </div>
+                <h2 className="mt-2 line-clamp-2 text-sm font-semibold">{item.title}</h2>
+                <Link
+                  to="/boards/$boardId"
+                  params={{ boardId: item.boardId }}
+                  className="mt-1 inline-flex min-h-8 items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                >
+                  From {item.boardName}
+                  <ExternalLink aria-hidden className="size-3" />
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
     </main>

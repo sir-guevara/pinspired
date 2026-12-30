@@ -65,9 +65,21 @@ db.exec(`
     board_item_id TEXT NOT NULL REFERENCES board_items(id) ON DELETE CASCADE,
     position INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
+    x REAL CHECK(x IS NULL OR x BETWEEN 0 AND 100),
+    y REAL CHECK(y IS NULL OR y BETWEEN 0 AND 10000),
     PRIMARY KEY(look_id, board_item_id)
   );
   CREATE INDEX IF NOT EXISTS look_items_order_idx ON look_items(look_id, position, created_at);
 `);
+
+const lookItemColumns = db.prepare("PRAGMA table_info(look_items)").all() as {
+  name: string;
+}[];
+if (!lookItemColumns.some((column) => column.name === "x")) {
+  db.exec("ALTER TABLE look_items ADD COLUMN x REAL CHECK(x IS NULL OR x BETWEEN 0 AND 100)");
+}
+if (!lookItemColumns.some((column) => column.name === "y")) {
+  db.exec("ALTER TABLE look_items ADD COLUMN y REAL CHECK(y IS NULL OR y BETWEEN 0 AND 10000)");
+}
 
 export { db };

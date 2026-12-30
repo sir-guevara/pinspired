@@ -21,6 +21,8 @@ export type LookItem = {
   color: string | null;
   link: string | null;
   domain: string | null;
+  x: number | null;
+  y: number | null;
 };
 
 const uuid = z.string().uuid();
@@ -83,7 +85,7 @@ export const getLook = createServerFn({ method: "GET" })
     const rows = db
       .prepare(
         `
-      SELECT i.id, b.id AS board_id, b.name AS board_name, i.title, i.image_url, i.color, i.link, i.domain
+      SELECT i.id, b.id AS board_id, b.name AS board_name, i.title, i.image_url, i.color, i.link, i.domain, li.x, li.y
       FROM look_items li
       JOIN board_items i ON i.id = li.board_item_id
       JOIN boards b ON b.id = i.board_id
@@ -100,6 +102,8 @@ export const getLook = createServerFn({ method: "GET" })
       color: string | null;
       link: string | null;
       domain: string | null;
+      x: number | null;
+      y: number | null;
     }[];
     const previews = rows.slice(0, 4).map((item) => item.image_url);
     return {
@@ -119,6 +123,8 @@ export const getLook = createServerFn({ method: "GET" })
         color: item.color,
         link: item.link,
         domain: item.domain,
+        x: item.x,
+        y: item.y,
       })),
     };
   });
@@ -205,6 +211,37 @@ export const removeItemFromLook = createServerFn({ method: "POST" })
         context.userId,
       );
     return { removed: result.changes > 0 };
+  });
+
+export const saveLookItemPosition = createServerFn({ method: "POST" })
+  .middleware([requireAuth])
+  .validator((input) =>
+    z
+      .object({
+        lookId: uuid,
+        itemId: uuid,
+        x: z.number().finite().min(0).max(100),
+        y: z.number().finite().min(0).max(10000),
+      })
+      .parse(input),
+  )
+  .handler(({ data, context }) => {
+    const result = db
+      .prepare(
+        `
+      UPDATE look_items SET x = ?, y = ?
+      WHERE look_id = ? AND board_item_id = ?
+      AND EXISTS (SELECT 1 FROM looks WHERE id = look_items.look_id AND user_id = ?)
+    `,
+      )
+      .run(data.x, data.y, data.lookId, data.itemId, context.userId);
+    if (!result.changes) throw new Error("That pin wasn't found in this look.");
+    db.prepare("UPDATE looks SET updated_at = ? WHERE id = ? AND user_id = ?").run(
+      new Date().toISOString(),
+      data.lookId,
+      context.userId,
+    );
+    return { saved: true };
   });
 
 export const addItemsToLook = createServerFn({ method: "POST" })
