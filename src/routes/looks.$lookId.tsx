@@ -2,7 +2,16 @@ import { useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, ExternalLink, Move, Palette, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  ExternalLink,
+  Move,
+  Palette,
+  Plus,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { toast } from "sonner";
 import { SignInControls } from "@/components/auth-controls";
 import { AddPinsToLookDialog } from "@/components/look-dialogs";
@@ -81,6 +90,7 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
     y: number;
   } | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
   const [draftPositions, setDraftPositions] = useState<Record<string, { x: number; y: number }>>(
     {},
   );
@@ -177,6 +187,10 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
       }
     );
   }
+  const boardHeight = Math.max(
+    650,
+    ...current.items.map((item, index) => itemPosition(item, index).y + 460),
+  );
   function positionFromPointer(
     event: PointerEvent<HTMLLIElement>,
     drag: NonNullable<typeof dragRef.current>,
@@ -189,7 +203,7 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
         100 - edge,
         Math.max(edge, drag.x + ((event.clientX - drag.startX) / width) * 100),
       ),
-      y: Math.min(9600, Math.max(0, drag.y + event.clientY - drag.startY)),
+      y: Math.min(9600, Math.max(0, drag.y + (event.clientY - drag.startY) / zoom)),
     };
   }
   function beginDrag(event: PointerEvent<HTMLLIElement>, itemId: string, index: number) {
@@ -254,8 +268,11 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
     if (!step) return;
     event.preventDefault();
     const currentPosition = itemPosition(item, index);
+    const canvasWidth = canvasRef.current?.getBoundingClientRect().width ?? 1;
+    const tileWidth = event.currentTarget.getBoundingClientRect().width;
+    const edge = Math.min(50, (tileWidth / 2 / canvasWidth) * 100);
     const position = {
-      x: Math.min(90, Math.max(10, currentPosition.x + step.x)),
+      x: Math.min(100 - edge, Math.max(edge, currentPosition.x + step.x)),
       y: Math.min(9600, Math.max(0, currentPosition.y + step.y)),
     };
     setDraftPositions((positions) => ({ ...positions, [item.id]: position }));
@@ -350,10 +367,45 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
         </div>
       </header>
       {current.items.length > 0 ? (
-        <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
-          <Move aria-hidden className="size-4" />
-          Drag pins anywhere to arrange your board. Positions save when you drop them.
-        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Move aria-hidden className="size-4" />
+            Drag pins anywhere to arrange your board. Positions save when you drop them.
+          </p>
+          <div role="group" aria-label="Canvas zoom" className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label="Zoom out"
+              title="Zoom out"
+              disabled={zoom <= 0.6}
+              onClick={() => setZoom((value) => Math.max(0.6, Math.round((value - 0.1) * 10) / 10))}
+            >
+              <ZoomOut aria-hidden />
+            </Button>
+            <button
+              type="button"
+              aria-label={`Zoom is ${Math.round(zoom * 100)} percent. Reset zoom.`}
+              title="Reset zoom"
+              onClick={() => setZoom(1)}
+              className="min-w-12 rounded px-2 py-1 text-xs font-medium tabular-nums hover:bg-accent"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label="Zoom in"
+              title="Zoom in"
+              disabled={zoom >= 1.8}
+              onClick={() => setZoom((value) => Math.min(1.8, Math.round((value + 0.1) * 10) / 10))}
+            >
+              <ZoomIn aria-hidden />
+            </Button>
+          </div>
+        </div>
       ) : null}
       <AddPinsToLookDialog
         userId={userId}
@@ -375,73 +427,74 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
           </Button>
         </section>
       ) : (
-        <ul
-          ref={canvasRef}
-          aria-label="Freeform look board. Drag a pin to arrange it."
-          className="relative mt-4 min-h-[650px] overflow-hidden rounded-2xl border border-border bg-muted/25"
-          style={{
-            minHeight: Math.max(
-              650,
-              ...current.items.map((item, index) => itemPosition(item, index).y + 460),
-            ),
-            backgroundImage:
-              "radial-gradient(color-mix(in oklab, var(--muted-foreground) 16%, transparent) 1px, transparent 1px)",
-            backgroundSize: "20px 20px",
-          }}
-        >
-          {current.items.map((item, index) => {
-            const position = itemPosition(item, index);
-            const isDragging = draggingId === item.id;
-            return (
-              <li
-                key={item.id}
-                tabIndex={0}
-                aria-label={`${item.title}. Drag to arrange, or use arrow keys to move.`}
-                onKeyDown={(event) => moveWithKeyboard(event, item, index)}
-                onPointerDown={(event) => beginDrag(event, item.id, index)}
-                onPointerMove={moveDrag}
-                onPointerUp={finishDrag}
-                onPointerCancel={finishDrag}
-                style={{
-                  left: `${position.x}%`,
-                  top: position.y,
-                  width: "clamp(136px, 21vw, 224px)",
-                }}
-                className={`absolute touch-none select-none rounded-xl bg-card p-2 shadow-md transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${isDragging ? "z-20 cursor-grabbing shadow-xl ring-2 ring-primary" : "z-0 cursor-grab hover:shadow-lg"}`}
-              >
-                <div
-                  className="group relative overflow-hidden rounded-lg bg-muted"
-                  style={item.color ? { backgroundColor: item.color } : undefined}
+        <div className="mt-4 max-h-[75vh] overflow-auto rounded-2xl border border-border">
+          <ul
+            ref={canvasRef}
+            aria-label="Freeform look board. Drag a pin to arrange it."
+            className="relative min-h-[650px] bg-muted/25"
+            style={{
+              minHeight: boardHeight,
+              zoom,
+              backgroundImage:
+                "radial-gradient(color-mix(in oklab, var(--muted-foreground) 16%, transparent) 1px, transparent 1px)",
+              backgroundSize: `${20 * zoom}px ${20 * zoom}px`,
+            }}
+          >
+            {current.items.map((item, index) => {
+              const position = itemPosition(item, index);
+              const isDragging = draggingId === item.id;
+              return (
+                <li
+                  key={item.id}
+                  tabIndex={0}
+                  aria-label={`${item.title}. Drag to arrange, or use arrow keys to move.`}
+                  onKeyDown={(event) => moveWithKeyboard(event, item, index)}
+                  onPointerDown={(event) => beginDrag(event, item.id, index)}
+                  onPointerMove={moveDrag}
+                  onPointerUp={finishDrag}
+                  onPointerCancel={finishDrag}
+                  style={{
+                    left: `${position.x}%`,
+                    top: position.y,
+                    width: "clamp(136px, 21vw, 224px)",
+                    transform: "translateX(-50%)",
+                  }}
+                  className={`absolute touch-none select-none rounded-xl bg-card p-2 shadow-md transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${isDragging ? "z-20 cursor-grabbing shadow-xl ring-2 ring-primary" : "z-0 cursor-grab hover:shadow-lg"}`}
                 >
-                  <img
-                    src={item.imageUrl}
-                    alt=""
-                    loading="lazy"
-                    className="block h-auto w-full object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeItem.mutate(item.id)}
-                    disabled={removeItem.isPending}
-                    aria-label={`Remove ${item.title} from look`}
-                    className="absolute top-2 right-2 grid size-10 place-items-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background disabled:opacity-50"
+                  <div
+                    className="group relative overflow-hidden rounded-lg bg-muted"
+                    style={item.color ? { backgroundColor: item.color } : undefined}
                   >
-                    <Trash2 aria-hidden className="size-4" />
-                  </button>
-                </div>
-                <h2 className="mt-2 line-clamp-2 text-sm font-semibold">{item.title}</h2>
-                <Link
-                  to="/boards/$boardId"
-                  params={{ boardId: item.boardId }}
-                  className="mt-1 inline-flex min-h-8 items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                >
-                  From {item.boardName}
-                  <ExternalLink aria-hidden className="size-3" />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+                    <img
+                      src={item.imageUrl}
+                      alt=""
+                      loading="lazy"
+                      className="block h-auto w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeItem.mutate(item.id)}
+                      disabled={removeItem.isPending}
+                      aria-label={`Remove ${item.title} from look`}
+                      className="absolute top-2 right-2 grid size-10 place-items-center rounded-full bg-background/90 text-foreground shadow-sm hover:bg-background disabled:opacity-50"
+                    >
+                      <Trash2 aria-hidden className="size-4" />
+                    </button>
+                  </div>
+                  <h2 className="mt-2 line-clamp-2 text-sm font-semibold">{item.title}</h2>
+                  <Link
+                    to="/boards/$boardId"
+                    params={{ boardId: item.boardId }}
+                    className="mt-1 inline-flex min-h-8 items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  >
+                    From {item.boardName}
+                    <ExternalLink aria-hidden className="size-3" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </main>
   );
