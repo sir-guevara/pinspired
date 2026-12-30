@@ -2,7 +2,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { createAccount, getCurrentUser, signIn, signOut } from "./auth.server";
 
-const credentials = z.object({ email: z.string().email().max(320), password: z.string().min(1).max(200) });
+const credentials = z.object({
+  email: z.string().email().max(320),
+  password: z.string().min(1).max(200),
+});
 
 export const getSignedInUser = createServerFn({ method: "GET" }).handler(() => getCurrentUser());
 export const createUserAccount = createServerFn({ method: "POST" })

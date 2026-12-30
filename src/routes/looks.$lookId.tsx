@@ -138,7 +138,10 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
         return next;
       });
     },
-    onError: () => toast.error("That pin’s position couldn’t be saved."),
+    onError: (failure) =>
+      toast.error("That pin’s position couldn’t be saved.", {
+        description: failure instanceof Error ? failure.message : "Please try again.",
+      }),
   });
   if (look.isPending)
     return (
