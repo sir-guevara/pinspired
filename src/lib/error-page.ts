@@ -1,4 +1,6 @@
-export function renderErrorPage(): string {
+export function renderErrorPage(error?: unknown): string {
+  const message = error instanceof Error ? error.message : error == null ? null : String(error);
+  const diagnostic = message ? `<pre class="diagnostic">${escapeHtml(message)}</pre>` : "";
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -14,12 +16,14 @@ export function renderErrorPage(): string {
       a, button { padding: 0.5rem 1rem; border-radius: 0.375rem; font: inherit; cursor: pointer; text-decoration: none; border: 1px solid transparent; }
       .primary { background: #111; color: #fff; }
       .secondary { background: #fff; color: #111; border-color: #d1d5db; }
+      .diagnostic { margin: 1.25rem 0 0; padding: 0.75rem; overflow-wrap: anywhere; white-space: pre-wrap; border: 1px solid #d1d5db; border-radius: 0.375rem; background: #fff; color: #991b1b; text-align: left; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
     </style>
   </head>
   <body>
     <div class="card">
       <h1>This page didn't load</h1>
       <p>Something went wrong on our end. You can try refreshing or head back home.</p>
+      ${diagnostic}
       <div class="actions">
         <button class="primary" onclick="location.reload()">Try again</button>
         <a class="secondary" href="/">Go home</a>
@@ -27,4 +31,21 @@ export function renderErrorPage(): string {
     </div>
   </body>
 </html>`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => {
+    switch (character) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#39;";
+    }
+  });
 }
