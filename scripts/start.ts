@@ -1,7 +1,29 @@
+import { readFileSync, readdirSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 // Upgrade the SQLite schema before loading the SSR server or accepting requests.
-await import("../src/lib/sqlite.server.ts");
+const { db } = await import("../src/lib/sqlite.server.ts");
+const lookItemColumns = db.prepare("PRAGMA table_info(look_items)").all() as { name: string }[];
+if (
+  !lookItemColumns.some((column) => column.name === "x") ||
+  !lookItemColumns.some((column) => column.name === "y")
+) {
+  throw new Error("SQLite look-position columns are missing after startup migration.");
+}
+
+const serverAssets = resolve("dist/server/assets");
+const resolverFiles = readdirSync(serverAssets).filter(
+  (file) => file.includes("server-fn-resolver") && file.endsWith(".js"),
+);
+const hasPositionSaveHandler = resolverFiles.some((file) =>
+  readFileSync(resolve(serverAssets, file), "utf8").includes(
+    "saveLookItemPosition_createServerFn_handler",
+  ),
+);
+if (!hasPositionSaveHandler) {
+  throw new Error("Production build is stale: run `bun run build` before starting the server.");
+}
+
 const { default: server } = await import("../dist/server/server.js");
 
 const clientRoot = resolve("dist/client");
