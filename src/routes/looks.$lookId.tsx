@@ -210,9 +210,10 @@ function LookContent({ userId, lookId }: { userId: string; lookId: string }) {
   function moveDrag(event: PointerEvent<HTMLLIElement>) {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    const position = positionFromPointer(event, drag);
     setDraftPositions((positions) => ({
       ...positions,
-      [drag.itemId]: positionFromPointer(event, drag),
+      [drag.itemId]: position,
     }));
   }
   function finishDrag(event: PointerEvent<HTMLLIElement>) {
