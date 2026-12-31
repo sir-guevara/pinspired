@@ -9,6 +9,7 @@ import {
   Move,
   Palette,
   Plus,
+  ShoppingBag,
   Trash2,
   ZoomIn,
   ZoomOut,
@@ -46,6 +47,16 @@ import { cn } from "@/lib/utils";
 
 const TITLE = `Look | ${SITE_NAME}`;
 
+function safeStoreUrl(link: string | null): string | null {
+  if (!link) return null;
+  try {
+    const url = new URL(link);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function LookPinDetails({
   item,
   removing,
@@ -57,6 +68,7 @@ function LookPinDetails({
   onRemove: () => void;
   gridMode?: boolean;
 }) {
+  const storeUrl = safeStoreUrl(item.link);
   return (
     <>
       <div
@@ -80,6 +92,18 @@ function LookPinDetails({
         </button>
       </div>
       <h2 className="mt-2 line-clamp-2 text-sm font-semibold">{item.title}</h2>
+      {storeUrl ? (
+        <a
+          href={storeUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Visit ${item.domain ?? "store"} for ${item.title}`}
+          className="mt-1 inline-flex min-h-8 items-center gap-1 text-xs font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+        >
+          <ShoppingBag aria-hidden className="size-3.5" />
+          Visit {item.domain ?? "store"}
+        </a>
+      ) : null}
       <Link
         to="/boards/$boardId"
         params={{ boardId: item.boardId }}
